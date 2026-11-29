@@ -53,36 +53,123 @@ export function buildWhatsAppUrl(phone10: string, message: string): string {
   return `https://wa.me/91${clean}?text=${encodeURIComponent(message)}`;
 }
 
+const PLACEID_PREFIX = 'https://search.google.com/local/writereview?placeid=';
+
 /**
- * Encodes minimal shop info into a compact UTF-8 safe base64url payload so
- * NFC/QR links work across any customer device even on static GitHub Pages hosting.
+ * Extracts Google PlaceID when present to produce a clean, short Google Review URL.
+ * Preserves other valid URLs (e.g. g.page/r/...) safely without corrupting them.
+ */
+export function shortenGoogleReviewLink(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  // Handle direct PlaceID input (e.g. ChIJ...)
+  if (/^ChIJ[A-Za-z0-9_-]{10,}$/.test(trimmed)) {
+    return `${PLACEID_PREFIX}${trimmed}`;
+  }
+
+  const normalized = normalizeSafeUrl(trimmed);
+  if (!normalized) return null;
+
+  const lower = normalized.toLowerCase();
+  const idx = lower.indexOf('placeid=');
+  if (idx !== -1) {
+    const after = normalized.slice(idx + 'placeid='.length);
+    const placeId = after.split('&')[0].split('#')[0].trim();
+    if (placeId) {
+      return `${PLACEID_PREFIX}${placeId}`;
+    }
+  }
+
+  return normalized;
+}
+
+function sanitizePipeField(val: string): string {
+  return (val || '').replace(/\|/g, ' ').trim();
+}
+
+/**
+ * Encodes shop details into a compact pipe-separated string (n|a|c|g|w|i|m)
+ * with PlaceID and default-greeting compression so NFC links stay short.
  */
 export function encodeShopPayload(shop: ShopRecord): string {
-  try {
-    const compact = {
-      n: shop.name,
-      a: shop.area,
-      c: shop.category,
-      g: shop.google,
-      w: shop.whatsapp,
-      i: shop.insta,
-      m: shop.greeting,
-    };
-    const json = JSON.stringify(compact);
-    const bytes = new TextEncoder().encode(json);
-    let binary = '';
-    bytes.forEach((b) => {
-      binary += String.fromCharCode(b);
-    });
-    return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  } catch {
-    return '';
+  const n = sanitizePipeField(shop.name);
+  const a = sanitizePipeField(shop.area);
+  const c = sanitizePipeField(shop.category);
+
+  let g = sanitizePipeField(shortenGoogleReviewLink(shop.google) || shop.google);
+  if (g.startsWith(PLACEID_PREFIX)) {
+    g = `pid:${g.slice(PLACEID_PREFIX.length)}`;
   }
+
+  const w = cleanIndianPhone(shop.whatsapp);
+
+  let i = sanitizePipeField(shop.insta);
+  const igMatch = i.match(/^https?:\/\/(?:www\.)?instagram\.com\/([^/?#]+)\/?$/i);
+  if (igMatch && igMatch[1]) {
+    i = `ig:${igMatch[1]}`;
+  }
+
+  const defaultGreeting = 'Namaste! Aaj ka experience kaisa raha?';
+  const rawGreeting = sanitizePipeField(shop.greeting);
+  const m = rawGreeting === defaultGreeting ? '' : rawGreeting;
+
+  const parts = [n, a, c, g, w, i, m];
+  while (parts.length > 5 && parts[parts.length - 1] === '') {
+    parts.pop();
+  }
+  return parts.join('|');
 }
 
 export function decodeShopPayload(slug: string, encoded: string): ShopRecord | null {
+  const raw = (encoded || '').trim();
+  if (!raw) return null;
+
+  // 1. Primary compact pipe-separated format: n|a|c|g|w|i|m
+  if (raw.includes('|')) {
+    const parts = raw.split('|');
+    const name = (parts[0] || '').trim().slice(0, 80);
+    const area = (parts[1] || 'Jabalpur').trim().slice(0, 50) || 'Jabalpur';
+    const category = (parts[2] || 'Local Store').trim().slice(0, 50) || 'Local Store';
+
+    let rawGoogle = (parts[3] || '').trim();
+    if (rawGoogle.startsWith('pid:')) {
+      rawGoogle = `${PLACEID_PREFIX}${rawGoogle.slice(4)}`;
+    }
+    const google = shortenGoogleReviewLink(rawGoogle) || normalizeSafeUrl(rawGoogle);
+
+    const whatsapp = cleanIndianPhone(parts[4] || '');
+
+    let rawInsta = (parts[5] || '').trim();
+    if (rawInsta.startsWith('ig:')) {
+      rawInsta = `https://instagram.com/${rawInsta.slice(3)}`;
+    }
+    const insta = rawInsta ? normalizeSafeUrl(rawInsta) : '';
+
+    const greeting =
+      (parts[6] || '').trim().slice(0, 180) || 'Namaste! Aaj ka experience kaisa raha?';
+
+    if (!name || !google || insta === null) {
+      return null;
+    }
+
+    return {
+      slug: slug || slugifyShopName(name),
+      name,
+      area,
+      category,
+      google,
+      whatsapp,
+      insta,
+      greeting,
+      createdAt: new Date().toISOString(),
+      stats: { taps: 0, good: 0, bad: 0, whatsappClicks: 0, instaClicks: 0, callClicks: 0 },
+    };
+  }
+
+  // 2. Backwards-compatible legacy base64 JSON payload
   try {
-    const base64 = encoded.replace(/-/g, '+').replace(/_/g, '/');
+    const base64 = raw.replace(/-/g, '+').replace(/_/g, '/');
     const pad = base64.length % 4 === 0 ? '' : '='.repeat(4 - (base64.length % 4));
     const binary = atob(base64 + pad);
     const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
@@ -97,7 +184,7 @@ export function decodeShopPayload(slug: string, encoded: string): ShopRecord | n
       m: string;
     }>;
 
-    const google = normalizeSafeUrl(data.g || '');
+    const google = shortenGoogleReviewLink(data.g || '') || normalizeSafeUrl(data.g || '');
     const insta = normalizeSafeUrl(data.i || '');
     const whatsapp = cleanIndianPhone(data.w || '');
 
@@ -106,7 +193,7 @@ export function decodeShopPayload(slug: string, encoded: string): ShopRecord | n
     }
 
     return {
-      slug,
+      slug: slug || slugifyShopName(data.n),
       name: String(data.n).slice(0, 80),
       area: String(data.a || 'Jabalpur').slice(0, 50),
       category: String(data.c || 'Local Store').slice(0, 50),
@@ -124,20 +211,17 @@ export function decodeShopPayload(slug: string, encoded: string): ShopRecord | n
 
 export function buildShopShareUrl(slug: string, shop?: ShopRecord): string {
   if (typeof window === 'undefined') {
+    if (shop) {
+      return `?d=${encodeURIComponent(encodeShopPayload(shop))}`;
+    }
     return `?shop=${encodeURIComponent(slug)}`;
   }
-  const url = new URL(window.location.href);
-  url.search = '';
-  url.hash = '';
-  url.searchParams.set('shop', slug);
-  // On static hosts (like GitHub Pages), attach compact payload so any phone can open the card
-  if (shop && window.location.hostname.endsWith('github.io')) {
+  const base = `${window.location.origin}${window.location.pathname}`;
+  if (shop) {
     const encoded = encodeShopPayload(shop);
-    if (encoded) {
-      url.searchParams.set('d', encoded);
-    }
+    return `${base}?d=${encodeURIComponent(encoded)}`;
   }
-  return url.toString();
+  return `${base}?shop=${encodeURIComponent(slug)}`;
 }
 
 export function formatPhoneDisplay(phone10: string): string {

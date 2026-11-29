@@ -203,7 +203,11 @@ export default function QrStandeePanel({
           </button>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-500">
+        <p className="mt-2.5 text-xs text-slate-600 tabular-nums">
+          Ye link sirf <strong className="font-semibold text-slate-900">{shareUrl.length} character</strong> ki hai. NFC me seedha likh jayegi.
+        </p>
+
+        <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-500">
           <span className="inline-flex items-center gap-1.5">
             <Nfc className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
             NFC Tools App → Write → URL/URI me paste karein

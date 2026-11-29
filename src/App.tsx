@@ -18,6 +18,7 @@ import {
   normalizeSafeUrl,
   readLocalFeedback,
   readLocalShops,
+  shortenGoogleReviewLink,
   slugifyShopName,
   STATIC_SEED_SHOPS,
   writeLocalFeedback,
@@ -51,8 +52,8 @@ function parseRouteFromLocation(): RouteInfo {
   const params = new URLSearchParams(window.location.search);
   const querySlug = params.get('shop')?.trim().toLowerCase() || null;
   const queryPayload = params.get('d')?.trim() || null;
-  if (querySlug) {
-    return { slug: querySlug, encodedPayload: queryPayload };
+  if (querySlug || queryPayload) {
+    return { slug: querySlug || 'direct-card', encodedPayload: queryPayload };
   }
 
   const hash = window.location.hash.replace(/^#\/?/, '').trim();
@@ -204,8 +205,18 @@ export default function App() {
     setCustomerLoading(true);
 
     async function loadShop(slug: string, encodedPayload: string | null) {
-      // 1. Try backend API when hosted on Node/Express
-      if (!isStaticPagesHost()) {
+      // 1. Decode compact pipe-separated (?d=n|a|c|g|w|i|m) payload immediately for instant NFC open
+      if (encodedPayload) {
+        const decoded = decodeShopPayload(slug === 'direct-card' ? '' : slug, encodedPayload);
+        if (decoded && !cancelled) {
+          setCustomerShop(decoded);
+          setCustomerLoading(false);
+          return;
+        }
+      }
+
+      // 2. Try backend API when hosted on Node/Express
+      if (!isStaticPagesHost() && slug !== 'direct-card') {
         try {
           const res = await fetch(`./api/shops/${encodeURIComponent(slug)}`);
           if (res.ok && isJsonResponse(res)) {
@@ -226,16 +237,6 @@ export default function App() {
           }
         } catch {
           // Static GitHub Pages fallback below
-        }
-      }
-
-      // 2. Check encoded URL payload (?d=...) for cross-device static links
-      if (encodedPayload) {
-        const decoded = decodeShopPayload(slug, encodedPayload);
-        if (decoded && !cancelled) {
-          setCustomerShop(decoded);
-          setCustomerLoading(false);
-          return;
         }
       }
 
@@ -368,7 +369,7 @@ export default function App() {
 
     const name = formValues.name.trim();
     const cleanWa = cleanIndianPhone(formValues.whatsapp);
-    const normalizedGoogle = normalizeSafeUrl(formValues.google);
+    const normalizedGoogle = shortenGoogleReviewLink(formValues.google);
     const normalizedInsta = normalizeSafeUrl(formValues.insta);
 
     if (!name) {

@@ -275,6 +275,10 @@ export default function ShopForm({
             {createdUrl}
           </div>
 
+          <p className="mt-2 text-xs text-slate-600 tabular-nums">
+            Ye link sirf <strong className="font-semibold text-slate-900">{createdUrl.length} character</strong> ki hai. NFC me seedha likh jayegi.
+          </p>
+
           <div className="mt-4 flex flex-wrap items-center gap-2.5">
             <button
               type="button"
