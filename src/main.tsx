@@ -50,6 +50,8 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryS
   }
 }
 
+(window as unknown as { __GROWJBP_BOOTED__?: boolean }).__GROWJBP_BOOTED__ = true;
+
 createRoot(document.getElementById('root')!).render(
   <AppErrorBoundary>
     <App />

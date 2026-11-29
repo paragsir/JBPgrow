@@ -25,6 +25,38 @@
   <body class="bg-[#F8FAFC] text-slate-900 antialiased selection:bg-emerald-100 selection:text-emerald-950">
     <div id="root"></div>
     <script type="module" src="./src/main.tsx"></script>
+    <script>
+      (function () {
+        if (!location.hostname.endsWith('github.io') && location.protocol !== 'file:') {
+          return;
+        }
+        function bootPrecompiledFallback() {
+          var root = document.getElementById('root');
+          if (window.__GROWJBP_BOOTED__ || (root && root.childElementCount > 0)) {
+            return;
+          }
+          var basePath = location.pathname.replace(/\/[^/]*\.[^/]*$/, '/');
+          if (!basePath.endsWith('/')) {
+            basePath += '/';
+          }
+          var css = document.createElement('link');
+          css.rel = 'stylesheet';
+          css.href = basePath + 'docs/assets/app.css';
+          document.head.appendChild(css);
+
+          var js = document.createElement('script');
+          js.type = 'module';
+          js.src = basePath + 'docs/assets/app.js';
+          document.body.appendChild(js);
+        }
+        if (document.readyState === 'loading') {
+          document.addEventListener('DOMContentLoaded', function () {
+            setTimeout(bootPrecompiledFallback, 300);
+          });
+        } else {
+          setTimeout(bootPrecompiledFallback, 300);
+        }
+      })();
+    </script>
   </body>
 </html>
-

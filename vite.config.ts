@@ -7,18 +7,34 @@ import {defineConfig} from 'vite';
 export default defineConfig(() => {
   return {
     base: './',
+    build: {
+      rollupOptions: {
+        output: {
+          entryFileNames: 'assets/app.js',
+          chunkFileNames: 'assets/[name].js',
+          assetFileNames: (assetInfo) => {
+            if (assetInfo.names?.some((n) => n.endsWith('.css'))) {
+              return 'assets/app.css';
+            }
+            return 'assets/[name][extname]';
+          },
+        },
+      },
+    },
     plugins: [
       react(),
       tailwindcss(),
-      // Copies src/assets into dist/ and generates dist/404.html fallback for GitHub Pages.
+      // Copies src/assets into dist/, generates 404.html, and mirrors dist/ into docs/
+      // so GitHub Pages works whether deployed via Actions, /docs, or main/(root).
       {
-        name: 'copy-unbundled-src-assets',
+        name: 'sync-github-pages-build',
         apply: 'build',
         closeBundle(error?: Error): void {
           if (error) {
             return;
           }
           const distDir = path.resolve(__dirname, 'dist');
+          const docsDir = path.resolve(__dirname, 'docs');
           const srcAssets = path.resolve(__dirname, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
@@ -28,6 +44,10 @@ export default defineConfig(() => {
           const notFoundHtml = path.resolve(distDir, '404.html');
           if (fs.existsSync(indexHtml)) {
             fs.copyFileSync(indexHtml, notFoundHtml);
+          }
+          if (fs.existsSync(distDir)) {
+            fs.rmSync(docsDir, {recursive: true, force: true});
+            fs.cpSync(distDir, docsDir, {recursive: true, force: true});
           }
         },
       },
